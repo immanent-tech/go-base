@@ -1,0 +1,127 @@
+# Copyright 2026 Joshua Rich <joshua.rich@gmail.com>.
+# SPDX-License-Identifier: 	AGPL-3.0-or-later
+
+# https://hub.docker.com/r/golangci/golangci-lint
+FROM docker.io/golangci/golangci-lint:v2.15.0@sha256:f4ea5f12ca354cc8682c1c3565c358915ff9e49f7ff7aea4e253f23f1e8422dc AS golangci-lint
+# https://hub.docker.com/_/golang
+FROM docker.io/golang:1.27.4@sha256:e65b9442d27a8cbb2fde9128832d75154664528d8ab6b5b6e951800d613cc12a
+
+COPY --from=golangci-lint /usr/bin/golangci-lint /usr/local/bin/golangci-lint-v2
+
+# https://github.com/JanDeDobbeleer/oh-my-posh/releases
+ARG OMP_VERSION=v31.9.1
+# Used for selecting package binaries for install.
+ARG TARGETARCH
+# Used for installing additional packages.
+ARG EXTRA_PKGS
+# Add non-root user
+ARG USER_NAME=vscode
+ARG USER_UID=1000
+ARG USER_GID=$USER_UID
+
+# Install additional packages
+RUN --mount=type=cache,target=/var/cache/apt \
+    apt-get -y update && \
+    apt-get -y install sudo build-essential openssh-client ca-certificates tzdata \
+        jq ripgrep less procps curl git bash fish micro python3-dotenv unzip graphviz npm nodejs bash-completion \
+        ${EXTRA_PKGS}
+
+# Install Zyte CA.
+ADD --chmod=644 https://docs.zyte.com/_static/zyte-ca.crt /usr/local/share/ca-certificates/zyte-ca.crt
+RUN update-ca-certificates
+# Node doesn't read the system trust store by default.
+ENV NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/zyte-ca.crt
+
+# Install oh-my-posh
+RUN curl -fsSL -o /usr/local/bin/oh-my-posh \
+    "https://github.com/JanDeDobbeleer/oh-my-posh/releases/download/${OMP_VERSION}/posh-linux-${TARGETARCH}" \
+    && chmod +x /usr/local/bin/oh-my-posh
+
+# Install gcloud.
+ARG GCLOUD_VERSION=594.0.1
+ENV CLOUDSDK_PYTHON=python3
+RUN case "$TARGETARCH" in \
+    amd64) GARCH=x86_64 ;; \
+    arm64) GARCH=arm ;; \
+    *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-${GCLOUD_VERSION}-linux-${GARCH}.tar.gz" \
+    | tar -xz -C /usr/local \
+    && rm -rf /usr/local/google-cloud-sdk/platform/bundledpythonunix \
+    && /usr/local/google-cloud-sdk/install.sh --quiet \
+    --usage-reporting=false --path-update=false --command-completion=false \
+    && rm -rf /usr/local/google-cloud-sdk/.install/.backup
+
+# Install pulumi.
+# https://github.com/pulumi/pulumi/releases
+ARG PULUMI_VERSION=3.272.0
+RUN case "$TARGETARCH" in \
+      amd64) PARCH=x64 ;; \
+      arm64) PARCH=arm64 ;; \
+      *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://get.pulumi.com/releases/sdk/pulumi-v${PULUMI_VERSION}-linux-${PARCH}.tar.gz" \
+       | tar -xz -C /usr/local/bin --strip-components=1 \
+    && PULUMI_SKIP_UPDATE_CHECK=true pulumi gen-completion bash > /usr/share/bash-completion/completions/pulumi \
+    && PULUMI_SKIP_UPDATE_CHECK=true pulumi gen-completion fish > /usr/share/fish/vendor_completions.d/pulumi.fish
+
+RUN groupadd --gid $USER_GID $USER_NAME \
+    && useradd --uid $USER_UID --gid $USER_GID -m $USER_NAME \
+    && echo $USER_NAME ALL=\(root\) NOPASSWD:ALL > /etc/sudoers.d/$USER_NAME \
+    && chmod 0440 /etc/sudoers.d/$USER_NAME
+
+ENV XDG_RUNTIME_DIR=/run/user/$USER_UID
+RUN mkdir -p $XDG_RUNTIME_DIR && chmod 0700 $XDG_RUNTIME_DIR && chown $USER_UID:$USER_GID $XDG_RUNTIME_DIR
+RUN mkdir -p /datahome/fish /datahome/bash && chown -R $USER_NAME /datahome
+
+USER $USER_NAME
+
+ENV _CONTAINERS_USERNS_CONFIGURED=""
+
+# The base container sets XDG_CACHE_HOME XDG_CONFIG_HOME specifically for the root user, we can't unset them in a way
+# that vscode will pick up, so we set them to values for the new user. Installing go extensions via vscode use these
+# paths so if we just leave it set to /root/.cache we'll get permission errors.
+ENV XDG_CONFIG_HOME=/home/$USER_NAME/.config
+ENV XDG_CACHE_HOME=/home/$USER_NAME/.cache
+
+# Set up path and environment.
+ENV NPM_CONFIG_PREFIX=/home/${USER_NAME}/.npm-global \
+    NPM_CONFIG_CACHE=/home/${USER_NAME}/.cache/npm \
+    CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=1 \
+    CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE=/etc/ssl/certs/ca-certificates.crt \
+    PATH=/usr/local/google-cloud-sdk/bin:/home/${USER_NAME}/.local/bin:/home/${USER_NAME}/.npm-global/bin:$PATH
+
+# Create user-owned dirs up front so cache mounts and volumes inherit correct ownership.
+RUN mkdir -p ~/.config/fish ~/.cache/go-build $NPM_CONFIG_CACHE $NPM_CONFIG_PREFIX/bin /go/pkg/mod ~/.config/gcloud ~/.pulumi
+
+# Set up Go.
+RUN --mount=type=cache,target=/home/vscode/.cache/go-build,uid=1000,gid=1000 \
+    go install golang.org/x/tools/gopls@latest \
+    && go install github.com/go-delve/delve/cmd/dlv@latest \
+    && go install honnef.co/go/tools/cmd/staticcheck@latest
+
+# Configure npm.
+RUN mkdir -p $NPM_CONFIG_PREFIX/bin $NPM_CONFIG_CACHE
+
+# Configure shells
+RUN sudo chown -R $USER_UID:$USER_GID /home/$USER_NAME \
+    && mkdir -p ~/.config/fish \
+    && echo 'source <(npm completion)' >> ~/.bashrc \
+    && echo 'source /usr/local/google-cloud-sdk/completion.bash.inc' >> ~/.bashrc \
+    && echo 'eval "$(oh-my-posh init bash)"' >> ~/.bashrc \
+    && echo 'oh-my-posh init fish | source' >> ~/.config/fish/config.fish
+
+# Save shell history.
+RUN SNIPPET="export PROMPT_COMMAND='history -a' && export HISTFILE=/datahome/bash/.bash_history" \
+    && mkdir -p /home/${USER_NAME}/.config/fish \
+    && touch /datahome/bash/.bash_history \
+    && echo 'set -gx XDG_DATA_HOME /datahome' >> /home/${USER_NAME}/.config/fish/config.fish \
+    && echo "$SNIPPET" >> "/home/$USER_NAME/.bashrc"
+
+ENV BASE_CONTAINER=debian
+
+ENV PULUMI_SKIP_UPDATE_CHECK=true
+
+RUN ls -ld /home/vscode ~ && id
+
+CMD ["fish"]

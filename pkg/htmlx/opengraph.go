@@ -28,6 +28,9 @@ type OpenGraph struct {
 
 // GetOpengraphData returns the parsed Opengraph data from the page at the given URL.
 func GetOpengraphData(ctx context.Context, httpClient *resty.Client, sourceURL string) (*OpenGraph, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("get opengraph data: %w", err)
+	}
 	pageSource, err := GetHTML(ctx, httpClient, sourceURL)
 	if err != nil {
 		return nil, fmt.Errorf("get HTML: %w", err)

@@ -23,7 +23,7 @@ ARG USER_GID=$USER_UID
 RUN --mount=type=cache,target=/var/cache/apk \
     ln -vs /var/cache/apk /etc/apk/cache \
     && apk add sudo libstdc++ build-base openssh-client ca-certificates tzdata make jq ripgrep less procps curl git \
-    bash fish micro dotenv unzip graphviz npm nodejs bash-completion python3 py3-crcmod ${EXTRA_PKGS}
+    bash fish micro dotenv unzip graphviz npm nodejs bash-completion python3 py3-crcmod py3-numpy ${EXTRA_PKGS}
 
 # Install Zyte CA.
 ADD --chmod=644 https://docs.zyte.com/_static/zyte-ca.crt /usr/local/share/ca-certificates/zyte-ca.crt

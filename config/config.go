@@ -60,6 +60,10 @@ type AppConfig struct {
 	Environment Environment `koanf:"environment" validate:"required,oneof=production development"`
 	// BaseURL is the base url from which the app is being served.
 	BaseURL string `koanf:"baseurl" validate:"required,url"`
+
+	// baseURL is the parsed form of BaseURL. It is populated by LoadAppConfig so that GetBaseURL does not
+	// need to re-parse the URL on every call. It is unexported so koanf and the validator ignore it.
+	baseURL *url.URL
 }
 
 var LoadAppConfig = sync.OnceValues(func() (*AppConfig, error) {
@@ -98,6 +102,9 @@ var LoadAppConfig = sync.OnceValues(func() (*AppConfig, error) {
 		return nil, fmt.Errorf("validate base config: %w", err)
 	}
 
+	// Parse and cache the base URL once, so GetBaseURL does not need to re-parse it on every call.
+	cfg.baseURL, _ = url.Parse(cfg.BaseURL) // This should never produce an error as the URL has already been validated.
+
 	return cfg, nil
 })
 
@@ -121,7 +128,14 @@ func (c AppConfig) IsProduction() bool {
 	return c.Environment == EnvProduction
 }
 
+// GetBaseURL returns the parsed [url.URL] for the configured BaseURL. [LoadAppConfig] parses and caches the
+// URL on the config instance, so this does not re-parse it on every call. The returned URL is shared between
+// callers: clone it before modifying it.
 func (c AppConfig) GetBaseURL() *url.URL {
+	if c.baseURL != nil {
+		return c.baseURL
+	}
+	// Fallback for AppConfig instances that were not created by LoadAppConfig.
 	baseURL, _ := url.Parse(c.BaseURL) // This should never produce an error as the URL has already been validated.
 	return baseURL
 }

@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"net/http"
 	"sync"
 	"time"
@@ -131,7 +131,7 @@ func banRange(attempt int) (lo, hi time.Duration) {
 }
 
 func jitter(lo, hi time.Duration) time.Duration {
-	return lo + time.Duration(rand.Int63n(int64(hi-lo)+1))
+	return lo + time.Duration(rand.Int64N(int64(hi-lo)+1))
 }
 
 var bufPool = sync.Pool{

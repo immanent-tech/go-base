@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	slogctx "github.com/veqryn/slog-context"
 )
 
@@ -26,6 +27,12 @@ func NewRequest(url string, options ...RequestOption) *Request {
 	}
 
 	return req
+}
+
+func WithHTTPClient(client *resty.Client) RequestOption {
+	return func(r *Request) {
+		r.HttpClient = client
+	}
 }
 
 // WithResponseBody option specifies whether to include the raw response body in the response.
@@ -111,7 +118,7 @@ func AsArticleList(opts *ExtractOptions) RequestOption {
 // Proxy will reverse proxy the given URL through Zyte.
 func Proxy(ctx context.Context, rawURL string, options ...RequestOption) (*Response, error) {
 	if err := ctx.Err(); err != nil {
-		slogctx.Warn(ctx, "context done",
+		slogctx.Warn(ctx, "cannot proxy through Zyte: context done",
 			slog.Any("cause", context.Cause(ctx)),
 			slog.Any("error", err),
 		)
@@ -137,7 +144,13 @@ func Proxy(ctx context.Context, rawURL string, options ...RequestOption) (*Respo
 		errResp ResponseError
 	)
 
-	httpClient := loadHTTPClient()
+	var httpClient *resty.Client
+	if req.HttpClient != nil {
+		httpClient = req.HttpClient
+	} else {
+		httpClient = loadHTTPClient()
+	}
+
 	switch resp, err := httpClient.
 		R().
 		SetContext(ctx).

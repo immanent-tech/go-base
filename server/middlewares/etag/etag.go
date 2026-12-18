@@ -16,11 +16,16 @@ import (
 )
 
 // hashWriter buffers the downstream response so we can compute an ETag before flushing to the real ResponseWriter.
+//
+// If the handler sets its own ETag header, buffering is pointless: this middleware skips hashing in that case anyway
+// (see Handler), so hashWriter switches to streaming mode and forwards the response directly. That keeps
+// time-to-first-byte independent of the full handler duration for large responses such as proxied images.
 type hashWriter struct {
-	rw     http.ResponseWriter
-	buf    *bytes.Buffer
-	len    int
-	status int
+	rw       http.ResponseWriter
+	buf      *bytes.Buffer
+	len      int
+	status   int
+	streamed bool // handler set its own ETag; bytes go straight to rw without buffering
 }
 
 func (hw *hashWriter) Header() http.Header {
@@ -28,16 +33,47 @@ func (hw *hashWriter) Header() http.Header {
 }
 
 // WriteHeader captures the status code without forwarding it yet. The real WriteHeader call is deferred until after the
-// ETag logic in Handler.
+// ETag logic in Handler — unless the handler has already set its own ETag, in which case the status is forwarded
+// immediately and the response is streamed (see Write).
 func (hw *hashWriter) WriteHeader(status int) {
 	hw.status = status
+	if !hw.streamed && hw.rw.Header().Get("ETag") != "" {
+		hw.rw.WriteHeader(status)
+		hw.streamed = true
+		// Flush anything buffered before the ETag appeared so no bytes are stranded.
+		if hw.buf.Len() > 0 {
+			hw.rw.Write(hw.buf.Bytes()) //nolint:errcheck
+			hw.buf.Reset()
+		}
+	}
 }
 
 // Write buffers response bytes. No streaming hash is maintained here; the hash is computed in a single pass over the
 // buffer after the handler returns, which lets xxh3 use its fastest code path and avoids per-Write allocations.
+//
+// If the handler set its own ETag, this middleware will skip hashing regardless, so the bytes are forwarded to the
+// real ResponseWriter as-is instead of being buffered — streaming the body keeps time-to-first-byte independent of
+// the full handler duration. Any bytes buffered before the ETag appeared, and any status pending from an earlier
+// WriteHeader call, are flushed first so the wire ordering stays correct.
 func (hw *hashWriter) Write(data []byte) (int, error) {
 	if hw.status == 0 {
 		hw.status = http.StatusOK
+	}
+	if !hw.streamed && hw.rw.Header().Get("ETag") != "" {
+		hw.rw.WriteHeader(hw.status)
+		hw.streamed = true
+		if hw.buf.Len() > 0 {
+			hw.rw.Write(hw.buf.Bytes()) //nolint:errcheck
+			hw.buf.Reset()
+		}
+	}
+	if hw.streamed {
+		n, err := hw.rw.Write(data)
+		if err != nil {
+			return n, fmt.Errorf("write data: %w", err)
+		}
+		hw.len += n
+		return n, nil
 	}
 	n, err := hw.buf.Write(data)
 	if err != nil {
@@ -54,6 +90,7 @@ func (hw *hashWriter) reset() {
 	hw.buf.Reset()
 	hw.len = 0
 	hw.status = 0
+	hw.streamed = false
 }
 
 // Etag calculates and adds an appropriate e-tag header to the response.
@@ -92,6 +129,12 @@ func Handler(next http.Handler, weak bool) http.Handler {
 		}()
 
 		next.ServeHTTP(hw, req)
+
+		if hw.streamed {
+			// The handler set its own ETag, so hashWriter forwarded the response directly to the client;
+			// there is nothing left to hash or flush.
+			return
+		}
 
 		resHeader := res.Header()
 

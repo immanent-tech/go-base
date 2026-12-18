@@ -61,10 +61,14 @@ func (hw *hashWriter) reset() {
 // https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag
 func Etag(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
-		if ct := req.Header.Get("Accept"); ct == "text/event-stream" {
+		switch {
+		case req.Header.Get("Accept") == "text/event-stream":
 			// Don't use etags for SSE/eventstream responses.
 			next.ServeHTTP(res, req)
-		} else {
+		case req.Header.Get("ETag") != "":
+			// Passthrough if ETag header already set.
+			next.ServeHTTP(res, req)
+		default:
 			Handler(next, false).ServeHTTP(res, req)
 		}
 	})
@@ -131,7 +135,7 @@ func Handler(next http.Handler, weak bool) http.Handler {
 
 		res.WriteHeader(hw.status)
 		res.Write(hw.buf.Bytes())
-		})
+	})
 }
 
 // isFresh reports whether the request's cache validators indicate the client

@@ -8,7 +8,7 @@ require (
 	github.com/didip/tollbooth/v8 v8.2.5
 	github.com/fatih/color v1.19.0
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/go-playground/form/v4 v4.5.1
+	github.com/go-playground/form/v4 v4.5.2
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/indaco/teseo v0.2.6
@@ -23,10 +23,11 @@ require (
 	github.com/samber/slog-multi v1.9.0
 	github.com/veqryn/slog-context v0.9.0
 	github.com/veqryn/slog-context/otel v0.9.0
-	github.com/yuin/goldmark v1.8.7
-	github.com/zeebo/xxh3 v1.2.0
+	github.com/yuin/goldmark v1.8.8
+	github.com/zeebo/xxh3 v1.2.1
 	go.abhg.dev/goldmark/frontmatter v0.3.0
 	go.opentelemetry.io/otel/trace v1.48.0
+	goforj.dev/godump v1.11.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 	golang.org/x/time v0.16.0
@@ -55,7 +56,6 @@ require (
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/itlightning/dateparse v0.2.1 // indirect
 	github.com/klauspost/compress v1.20.0 // indirect
-	github.com/klauspost/cpuid/v2 v2.2.10 // indirect
 	github.com/knadh/koanf/maps v0.1.2 // indirect
 	github.com/leodido/go-urn v1.5.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect

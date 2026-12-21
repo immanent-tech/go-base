@@ -45,6 +45,10 @@ type FormInput interface {
 	Sanitise() error
 }
 
+func RegisterCustomTypeFunc(fn form.DecodeCustomTypeFunc, types ...interface{}) {
+	decoder.RegisterCustomTypeFunc(fn, types...)
+}
+
 // DecodeForm will decode submitted form contents into the passed in type. It
 // will perform validation of the type and will return the type and a boolean
 // true if it is valid. If decoding the form submission fails, a non-nill error

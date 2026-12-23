@@ -27,7 +27,6 @@ require (
 	github.com/zeebo/xxh3 v1.2.1
 	go.abhg.dev/goldmark/frontmatter v0.3.0
 	go.opentelemetry.io/otel/trace v1.48.0
-	goforj.dev/godump v1.11.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 	golang.org/x/time v0.16.0

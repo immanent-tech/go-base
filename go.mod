@@ -12,7 +12,7 @@ require (
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/indaco/teseo v0.2.6
-	github.com/jub0bs/cors v1.3.0
+	github.com/jub0bs/cors v1.4.0
 	github.com/knadh/koanf/providers/env/v2 v2.0.2
 	github.com/knadh/koanf/v2 v2.4.1
 	github.com/lmittmann/tint v1.2.1
